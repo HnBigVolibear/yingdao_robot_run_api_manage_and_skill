@@ -2,6 +2,7 @@
 
  - 20260607 史诗级上线！影刀RPA正式进入AI智能体时代！
  - 20260608 版本更新：V1.0.4，支持传参启动机器人！！！
+ - 20260905 版本更新：V1.0.7，增强稳定性、优化info查询详情命令，支持描述详情返回，用于让Agent获取当前机器人更多信息（如入参和出参说明、下拉选择形式的入参的可选字典值说明等！）
 
 ### 通过自然语言，让你的OpenClaw、Hermes、Codex、ClaudeCode、Trae等智能体，轻松驾驭影刀 RPA 机器人！
 
@@ -13,9 +14,9 @@
 
 ## ✨ 项目简介
 
-本项目是一个 **Skill**，用于通过自然语言指令管理和控制本地 [影刀（ShadowBot）](https://www.yingdao.com/) RPA 机器人。
+本项目是一个 **Skill**，用于通过自然语言指令管理和控制启动本地 [影刀（ShadowBot）](https://www.yingdao.com/) RPA 机器人！
 
-专为 **免费社区版** 设计，无需企业管理控制台 API，无需额外依赖，安装配置后即可通过对话方式操控你的 RPA 机器人。
+专为 **免费社区版** 设计，无需企业管理控制台 API，无需额外依赖，安装配置后即可通过对话方式操控和启动你的 影刀RPA 机器人（包括自定义指令也可以启动哦）。
 
 > 💡 **核心理念**：用说话代替点击，让 AI 成为你的 RPA 助手
 
@@ -28,7 +29,7 @@
 | 🛠️ | `setup` | 自动配置 | 自动检测影刀路径并设置环境变量（推荐首次使用） |
 | 🔵 | `list` | 列出机器人 | 默认显示最近20个，支持指定数量（`list 50` 或 `list 0` 显示全部） |
 | 🔍 | `search` | 搜索机器人 | 按名称关键词或 UUID 模糊搜索 |
-| 📋 | `info` | 查询机器人详情 | 通过 UUID 获取机器人详细信息 |
+| 📋 | `info` | 查询机器人详情 | 通过 UUID 获取机器人详细信息，包括机器人详细说明 |
 | 🚀 | `run` | ★启动机器人 | 使用 `shadowbot:Run` 协议启动指定机器人，支持通过 `&key=value` 传参！ |
 | 🛑 | `stop` | ☆停止机器人 | 发送 Ctrl+Alt+Q 快捷键停止运行中的机器人，窗口检测不确定时自动通过日志二次验证 |
 | 📊 | `status` | 检查运行状态 | 检测影刀当前是否正在运行机器人 |
@@ -81,7 +82,7 @@ python robot_skill.py search "关键词"
 
 ### 📋 查询机器人详情 — `info`
 
-通过 UUID 获取机器人的完整信息：名称、版本、作者、描述、修改时间和本地路径。
+通过 UUID 获取机器人的完整信息：名称、版本、作者、简介、描述详情、修改时间和本地路径。
 
 ```bash
 python robot_skill.py info "robot-uuid-here"
@@ -93,7 +94,7 @@ python robot_skill.py info "robot-uuid-here"
 
 通过 `shadowbot:Run` 协议启动机器人，支持通过 `&key=value` 传入参数！启动后自动等待 5 秒并检测运行状态，验证是否成功运行。
 
-> 💡 **传参建议**：当用户明确要传参时，AI 会先执行 `info` 查看机器人描述中的入参格式，再用正确参数启动。
+> 💡 **传参建议**：当需要明确传参时，建议你先让AI执行 `info` 查看获取机器人描述中的入参格式等相关详情信息，再用正确参数启动。
 
 ```bash
 # 不带参数启动
@@ -212,12 +213,45 @@ python robot_skill.py config
 
 ---
 
+#### 🎯 一个有趣且实用的使用场景：让 Agent 知道入参的"隐藏选项"
+
+**🤖 场景**：假设你制作了一个机器人应用，里面建了多个入参变量，其中某个变量只接受下拉选项的字典值。比如 `llm_model` 只接受以下三个值：
+
+| 可选值 |
+|:-------|
+| `qwen-3.8` |
+| `GLM-5.3-flash` |
+| `DeepSeek-V4-flash` |
+
+**❌ 问题**：你的龙虾 Agent 并不知道这些预设选项值！如果直接让它启动这个机器人，很可能出现传参错误的情况。
+
+**🛠️ 准备工作（只需做一次）**：重新修改你的机器人，只需要修改应用本身信息即可：
+
+1. 添加应用的详细描述说明
+2. 在详情里加入备注，明确写清楚**所有入参和出参的情况**
+3. 尤其要**列举完所有入参所支持的下拉选项字典值**！
+
+**🗣️ 日常使用**：先让 Agent 摸清入参要求——
+
+> "请先查看 XXXX 机器人的详情，获取所有所需的入参要求"
+
+然后再让它启动，这时你说简单点也没事了——
+
+> "帮我启动这个 XXXX 机器人，model 参数就选 glm 就行"
+
+**✨ 效果**：因为 Agent 已经提前获悉了入参可选的字典值，即使你只模糊地说了个 "glm"，它也会自动匹配并传入正确的 `GLM-5.3-flash`！
+
+这样是不是省事多了呢，嘿嘿！
+快前往你的Agent大龙虾里试试吧~
+
+---
+
 ## 🏗️ 项目结构
 
 ```
 skills/
 ├── 📖 README.md                              # 项目文档
-├── 📦 yingdao_robot_run_skill_V1.0.4.zip     # Skill 打包文件
+├── 📦 yingdao_robot_run_skill_V1.0.7.zip     # Skill 打包文件
 └── yingdao_robot_run_skill/
     ├── 📄 SKILL.md                           # Skill 定义文件（Trae IDE 识别）
     └── 🐍 robot_skill.py                     # 核心功能脚本
@@ -246,14 +280,16 @@ skills/
 
 ### 机器人启动
 
-使用 `shadowbot:Run` URL Scheme 协议启动：
+通过 `shadowbot:Run` URL Scheme 协议启动，URL 格式：
 ```
 # 不带参数
-start shadowbot:Run?robot-uuid={uuid}
+shadowbot:Run?robot-uuid={uuid}
 
 # 带参数
-start shadowbot:Run?robot-uuid={uuid}&key1=value1&key2=value2
+shadowbot:Run?robot-uuid={uuid}&key1=value1&key2=value2
 ```
+
+> ⚠️ 程序内部通过 Win32 `ShellExecuteW` 宽字符 API 直接触发上述协议 URL，**一般建议别**用 `cmd start` 或临时 `.bat` 触发：cmd 会把 URL 中的 `&` 当命令分隔符，导致 `robot-uuid` 之后的参数全部截断丢失（影刀日志报 `Failed to parse Url protocol parameters`）；且 cmd 走 GBK 代码页，即使 `chcp 65001` 也可能弄乱 UTF-8 中文参数。
 
 参数值中的 `&`、`=`、`#`、`%`、空格会自动做 URL 编码（如 `&` → `%26`），中文字符保持原样（已验证影刀支持）。
 

@@ -1,7 +1,7 @@
 ---
 name: "yingdao-robot-run-skill"
 description: "Manage and launch 影刀Yingdao(ShadowBot) RPA robots. Invoke when user wants to setup/list/search/info/run/stop robots, check running status, show configuration, analyze logs to identify running robot, or pass parameters when launching a robot."
-version: "1.0.4"
+version: "1.0.7"
 ---
 
 # 影刀 Yingdao Robot Run Skill
@@ -112,9 +112,7 @@ Lists robots under the current account. By default shows the 20 most recently mo
 python robot_skill.py search "关键词"
 ```
 
-Replace `关键词` with the search term. Returns matching robots with their names, UUIDs, and versions.
-
-将 `关键词` 替换为搜索词。返回匹配机器人的名称、UUID 和版本。
+Replace `关键词` with the search term. Returns matching robots with their names, UUIDs, versions, and descriptions — for an at-a-glance overview of matching robots. To check a specific robot's full details (parameter format, whitelist, constraint rules), use the `info` command with its UUID. / 将 `关键词` 替换为搜索词。返回匹配机器人的名称、UUID、版本和描述——快速了解匹配概况。如需查看某个机器人的完整详情（入参格式、白名单、限制规则），请用其 UUID 执行 `info` 命令。
 
 ### 3. Get Robot Details by UUID / 通过 UUID 查询机器人详情
 
@@ -122,9 +120,7 @@ Replace `关键词` with the search term. Returns matching robots with their nam
 python robot_skill.py info "robot-uuid-here"
 ```
 
-Returns detailed info of a specific robot: name, UUID, version, author, description, modification time, and local path.
-
-返回机器人详细信息：名称、UUID、版本、作者、描述、修改时间和本地路径。
+Returns detailed info of a specific robot: name, UUID, version, author, description, **full instruction (including parameter names, formats, whitelists, constraint rules)**, modification time, and local path. / 返回机器人详细信息：名称、UUID、版本、作者、描述、**完整说明（含参数名、格式、白名单、限制规则）**、修改时间和本地路径。
 
 ### 4. Launch a Robot by UUID / 通过 UUID 启动机器人
 
@@ -136,19 +132,21 @@ python robot_skill.py run "robot-uuid-here"
 python robot_skill.py run "robot-uuid-here" key1=value1 key2=value2
 ```
 
-This executes `start shadowbot:Run?robot-uuid={uuid}&key1=value1&key2=value2` to launch the robot. After launching, it automatically waits 5 seconds and then runs a status check (with `skip_activation=True` to avoid re-activating the ShadowBot window and interfering with the just-launched robot) to verify whether the robot is actually running.
+This launches the robot by triggering the protocol URL via Win32 `ShellExecuteW` — `shadowbot:Run?robot-uuid={uuid}` when no params are passed, or `shadowbot:Run?robot-uuid={uuid}&key1=value1&key2=value2` with params appended (NOT `cmd start` — see the ⚠️ trigger method note below). After launching, it automatically waits 5 seconds and then runs a status check (with `skip_activation=True` to avoid re-activating the ShadowBot window and interfering with the just-launched robot) to verify whether the robot is actually running.
 
 **⚠️ Important: Prefer non-Release versions / 优先运行非 Release 版本**：When searching and selecting a robot to run, always prefer the **non-Release version**. Running a Release (published) version typically fails by default. If a robot has both a regular version and a `_Release` version (e.g., `微信自动回复` vs `微信自动回复_Release`), always choose the regular version. / 搜索和选择要运行的机器人时，始终优先选择**非 Release 版本**。直接运行 Release（已发布）版本一般默认会失败。如果一个机器人同时有普通版本和 `_Release` 版本，优先选择普通版本。
 
 **Parameter Passing / 传参说明**：The `shadowbot:Run` protocol supports passing parameters via URL query string. Parameters are appended as `&key=value` pairs after `robot-uuid`. For example, `run "uuid" name=张三 age=25` generates URL: `shadowbot:Run?robot-uuid=uuid&name=张三&age=25`.
 
-**💡 Suggestion / 建议**：When the user explicitly wants to pass parameters to a robot, the Agent should first run the `info` command to query the robot's details (description, etc.) to see if the expected parameter format is documented, and then execute `run` with the correct parameters. This helps avoid passing incorrect parameter names or formats.
+**💡 Suggestion / 建议**：The `search` result shows each robot's name, UUID, version, and description for an at-a-glance overview. To check a specific robot's full parameter details (names, formats, whitelists, constraint rules), use the `info` command with its UUID before running `run`. This avoids passing incorrect parameter names or formats. / `search` 结果展示每个机器人的名称、UUID、版本和描述，便于快速了解匹配概况。如需查看某个机器人的完整入参详情（参数名、格式、白名单、限制规则），请用其 UUID 执行 `info` 命令后再执行 `run`，避免传入错误的参数名或格式。
 
 通过 `shadowbot:Run` 协议启动机器人，启动后自动等待 5 秒并执行状态检测（跳过窗口激活以避免干扰刚启动的机器人），验证机器人是否成功运行。
 
 **传参说明**：`shadowbot:Run` 协议支持通过 URL query 传参，参数以 `&key=value` 格式追加在 `robot-uuid` 之后。例如 `run "uuid" name=张三 age=25` 会生成 URL：`shadowbot:Run?robot-uuid=uuid&name=张三&age=25`。
 
-**💡 建议**：当用户明确表示要传参启动机器人时，Agent 应先执行 `info` 命令查询该机器人的详情（描述等信息），看看能否获取到具体的入参格式，然后再用正确的参数执行 `run` 命令，避免传入错误的参数名或格式。
+**💡 建议**：`search` 结果展示每个机器人的名称、UUID、版本和描述，便于快速了解匹配概况。如需查看某个机器人的完整入参详情（参数名、格式、白名单、限制规则），请用其 UUID 执行 `info` 命令后再执行 `run`，避免传入错误的参数名或格式。
+
+**⚠️ Trigger Method — MUST use ShellExecuteW / PowerShell, NOT cmd start / 触发方式关键经验**：Launch the protocol URL via **ShellExecuteW / PowerShell `Start-Process`**. NEVER use `cmd start` or a temporary `.bat` — cmd parses `&` as a command separator (truncates all params after `robot-uuid`; ShadowBot log reports `Failed to parse Url protocol parameters`), and cmd's GBK code page garbles UTF-8 Chinese params even with `chcp 65001`. The skill's `run` command already triggers via `ShellExecuteW`. / 触发 `shadowbot:Run` 协议 URL **必须用 ShellExecuteW / PowerShell `Start-Process`，严禁用 `cmd start` 或临时 `.bat`**：cmd 会把 `&` 当命令分隔符（`robot-uuid` 之后参数全部截断丢失，影刀日志报 `Failed to parse Url protocol parameters`），且 cmd 走 GBK 代码页，即使 `chcp 65001` 也会弄乱 UTF-8 中文参数。本技能 `run` 命令已内置改走 ShellExecuteW。
 
 ### 5. Stop Running Robot / 停止运行中的机器人
 
@@ -237,8 +235,7 @@ Displays current environment variable values, whether paths exist, and robot cou
 - When user asks to "搜索机器人", "查找XXX机器人", "有没有叫XXX的机器人", use the `search` command with the keyword.
 - When user asks to "机器人详情", "XXX机器人信息", "查看XXX机器人", use the `info` command with the UUID.
 - When user asks to "启动机器人", "运行XXX机器人", "跑一下XXX", first search to find the UUID (**prefer non-Release version if both exist**), then use the `run` command. / 首先搜索找到 UUID（**如同时存在普通版本和 _Release 版本，优先选择普通版本**），然后使用 `run` 命令。
-- When user asks to "带参启动机器人", "运行XXX机器人并传入参数", "跑一下XXX传入YYY", first use `info` to check robot details for parameter format hints, then use the `run` command with `key=value` params (e.g., `run "uuid" name=张三 age=25`).
-- 用户要求传参启动机器人时，Agent 应先执行 `info` 命令查询该机器人详情，看看描述等信息中是否标注了入参格式，再使用正确的参数执行 `run` 命令。
+- When user asks to "带参启动机器人", "运行XXX机器人并传入参数", "跑一下XXX传入YYY", first `search` to find the UUID, then use `info` to check the robot's full details (parameter names, formats, whitelists, constraint rules), and finally use the `run` command with `key=value` params (e.g., `run "uuid" name=张三 age=25`). / 用户要求传参启动机器人时，先 `search` 找到 UUID，再用 `info` 查看机器人完整详情（参数名、格式、白名单、限制规则），最后用正确参数执行 `run` 命令。
 - When user asks to "停止机器人", "停掉机器人", "中止运行", use the `stop` command.
 - When user asks to "机器人状态", "是否在运行", "运行情况", use the `status` command.
 - When user asks to "哪个机器人在运行", "当前运行的机器人", "查看正在运行的机器人", "正在跑什么机器人", use the `log` command to analyze ShadowBot logs and identify the running robot. The `log` command can also be used as a supplement after `status` reports a robot is running, to get detailed info about which robot it is.
@@ -255,4 +252,4 @@ Displays current environment variable values, whether paths exist, and robot cou
 - Robot launch includes an automatic status check 5 seconds after launching to verify the robot started successfully. Similarly, stop includes a 5-second delayed status check to verify the robot has stopped, with automatic log-based secondary verification if window detection is unreliable. / 启动机器人后自动等待 5 秒检测状态验证是否成功运行；停止机器人后同样等待 5 秒验证是否已停止，窗口检测不可靠时自动通过日志二次验证。
 - The running status detection uses `start shadowbot:` activation + window size analysis, which has been tested and verified to work reliably. / 运行状态检测使用 `start shadowbot:` 激活 + 窗口尺寸分析，已测试验证可靠。
 - The `log` command parses ShadowBot's main log file at `%LOCALAPPDATA%\ShadowBot\log\YYYYMMDD.log` (path is dynamically resolved, no hardcoded paths). It identifies the most recently started active robot by matching log entries with `GetExitCodeProcess` process liveness checks, reporting name, UUID, start time, Engine PID, Engine ID, and trigger method. / `log` 命令解析影刀主日志文件 `%LOCALAPPDATA%\ShadowBot\log\YYYYMMDD.log`（路径动态解析，无硬编码路径），通过匹配日志记录并使用 `GetExitCodeProcess` 进程存活检测，定位最近启动的活跃机器人，报告名称、UUID、启动时间、Engine PID、Engine ID 和触发方式。
-- The `run` command supports passing parameters via `&key=value` in the URL. Parameter values containing `&`, `=`, `#`, `%`, or spaces are automatically URL-encoded (e.g., `&` → `%26`). Chinese characters are kept as-is (verified to work with ShadowBot). When the user explicitly wants to pass parameters, the Agent should first use the `info` command to check the robot's description for expected parameter format. **Always prefer non-Release versions — running a Release version typically fails by default.** / `run` 命令支持通过 URL `&key=value` 传参。参数值中的 `&`、`=`、`#`、`%`、空格会自动做 URL 编码（如 `&` → `%26`），中文字符保持原样（已验证影刀支持）。当用户明确要传参时，Agent 应先执行 `info` 查看机器人描述中的入参格式。**始终优先运行非 Release 版本 — 直接运行 Release 版本一般默认会失败。**
+- The `run` command supports passing parameters via `&key=value` in the URL. Parameter values containing `&`, `=`, `#`, `%`, or spaces are automatically URL-encoded (e.g., `&` → `%26`). Chinese characters are kept as-is (triggered via ShellExecuteW, verified to work). Before passing params, use `info` to check the robot's full details (parameter names, formats, whitelists, constraint rules). **Always prefer non-Release versions — running a Release version typically fails by default.** / `run` 命令支持通过 URL `&key=value` 传参。参数值中的 `&`、`=`、`#`、`%`、空格会自动做 URL 编码（如 `&` → `%26`），中文字符保持原样（触发走 ShellExecuteW，已验证支持）。传参前用 `info` 查看机器人完整详情（参数名、格式、白名单、限制规则）。**始终优先运行非 Release 版本 — 直接运行 Release 版本一般默认会失败。**

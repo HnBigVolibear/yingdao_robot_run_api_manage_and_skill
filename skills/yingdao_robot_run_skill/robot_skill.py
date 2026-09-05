@@ -7,9 +7,7 @@ import json
 import os
 import sys
 import subprocess
-import tempfile
 import time
-import threading
 import ctypes
 import ctypes.wintypes
 from datetime import datetime
@@ -201,6 +199,27 @@ def scan_robots(apps_path):
     return robots
 
 
+def _strip_html(html):
+    """清洗 package.json 中 instruction 字段的 HTML 标签，保留换行"""
+    import re
+    from html import unescape
+    # 非字符串（None/dict/数字等）或空值时返回占位文案，
+    # 同时避免 re.sub 对非字符串抛 TypeError 导致整个机器人信息读取失败
+    if not isinstance(html, str) or not html:
+        return "暂无信息"
+    # 块级标签转换行
+    text = re.sub(r"</p>|<br\s*/?>", "\n", html)
+    # 去掉其余标签
+    text = re.sub(r"<[^>]+>", "", text)
+    # 解码 HTML 实体（标准库单次解码，正确处理 &amp;lt; 等嵌套转义）；nbsp 转普通空格
+    text = unescape(text).replace('\xa0', ' ')
+    # 压缩多行空白
+    lines = [ln.strip() for ln in text.split("\n")]
+    result = "\n".join(ln for ln in lines if ln)
+    # 清洗后无有效内容（如 instruction 只含空标签）时同样返回占位文案，不返回空串
+    return result or "暂无信息"
+
+
 def read_robot_info(uuid, robot_dir):
     """读取单个机器人信息"""
     xbot_robot_path = os.path.join(robot_dir, "xbot_robot")
@@ -229,6 +248,7 @@ def read_robot_info(uuid, robot_dir):
                         "name": data.get("name") or uuid,
                         "version": data.get("version") or "未知",
                         "description": data.get("description") or "暂无描述",
+                        "instruction": _strip_html(data.get("instruction")),
                         "author": data.get("author") or "未知",
                         "modified_time": modified_time,
                     }
@@ -240,6 +260,7 @@ def read_robot_info(uuid, robot_dir):
         "name": uuid,
         "version": "未知",
         "description": "无法读取详细信息",
+        "instruction": "暂无信息",
         "author": "未知",
         "modified_time": modified_time,
     }
@@ -312,6 +333,16 @@ def search_robots(keyword):
         name = robot['name'][:28] if len(robot['name']) > 28 else robot['name']
         print(f"{i:<4} {name:<30} {robot['uuid']:<40} {robot['version']:<8}")
 
+    # 搜索结果附带每个机器人的描述，便于快速了解匹配概况。
+    # 如需查看完整入参详情（白名单、限制规则等），用其 UUID 执行 info 命令。
+    print()
+    print("📋 各机器人描述：")
+    print("-" * 85)
+    for i, robot in enumerate(matched, 1):
+        print(f"【{i}】{robot['name']}（UUID: {robot['uuid']}）")
+        print(f"  描述: {robot['description']}")
+        print()
+
 
 def _encode_param_value(value):
     """
@@ -355,31 +386,17 @@ def run_robot(robot_uuid, params=None):
             # 最小化 URL 编码参数值，保留中文原样，仅编码会破坏 URL 结构的字符
             url += f'&{key}={_encode_param_value(value)}'
 
-    # bat 文件中 & 需要用 ^ 转义，% 需要用 %% 转义（否则 %26 等URL编码会被cmd.exe误解析为位置参数）
-    bat_url = url.replace('&', '^&').replace('%', '%%')
-    command = f'@echo off\nchcp 65001 >nul\nstart {bat_url}'
-
-    # 创建临时批处理文件执行（使用 NamedTemporaryFile 替代已弃用的 mktemp）
+    # 直接通过 ShellExecuteW（Win32 宽字符 API）触发 shadowbot:Run 协议 URL
+    # ⚠️ 关键经验（2026-08-27 踩坑）：不要用 cmd start / 临时 .bat 方式触发！
+    #   1) cmd.exe 会把 URL 中的 & 当作命令分隔符，导致 robot-uuid 之后所有参数被截断丢失
+    #      （影刀日志报 Failed to parse Url protocol parameters）
+    #   2) cmd/bat 走 GBK 代码页，chcp 65001 也无法保证 UTF-8 中文参数不被转码弄乱
+    # ShellExecuteW 走 ShellExecute 宽字符通道，不经过 cmd 解析，& 与中文均原生支持
     try:
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.bat', delete=False, encoding='utf-8') as f:
-            bat_path = f.name
-            f.write(command)
-
-        # 执行批处理文件
-        subprocess.Popen(
-            ['cmd', '/c', bat_path],
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
-            close_fds=True
-        )
-
-        # 延迟删除临时文件（等待 cmd 读取完毕后删除）
-        def cleanup():
-            try:
-                os.unlink(bat_path)
-            except Exception:
-                pass
-
-        threading.Timer(3.0, cleanup).start()
+        ret = ctypes.windll.shell32.ShellExecuteW(None, 'open', url, None, None, 1)
+        if ret <= 32:
+            print(f"❌ 启动机器人失败：ShellExecuteW 返回错误码 {ret}（>32 为成功）")
+            return
 
         print(f"✅ 已启动机器人：{robot_name}")
         print(f"   UUID: {robot_uuid}")
@@ -387,7 +404,7 @@ def run_robot(robot_uuid, params=None):
             print(f"   传入参数:")
             for key, value in params.items():
                 print(f"     {key} = {value}")
-        print(f"   命令: start {url}")
+        print(f"   命令: ShellExecuteW {url}")
         print()
         print("⏳ 等待 5 秒后检测运行状态...")
         time.sleep(5)
@@ -777,6 +794,11 @@ def robot_info(robot_uuid):
     print(f"  版本: {robot['version']}")
     print(f"  作者: {robot['author']}")
     print(f"  描述: {robot['description']}")
+    instruction = robot.get("instruction")
+    if instruction:
+        print(f"  完整说明:")
+        for line in instruction.split("\n"):
+            print(f"    {line}")
     print(f"  修改时间: {robot['modified_time']}")
     print(f"  本地路径: {os.path.join(apps_path, robot['uuid'])}")
 
